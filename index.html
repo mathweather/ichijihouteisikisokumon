@@ -131,7 +131,7 @@
   .steps{display:flex;flex-direction:column;align-items:flex-start;gap:.12em;font-weight:700;line-height:1.15;padding-top:.3em}
   .steps .line{white-space:nowrap}
   .steps .line.last{color:var(--yellow)}
-  /* 出題中：1行ずつポンと出す（出ていない行は場所もとらない） */
+  /* 出題中：途中式から答えまで一気に出す */
   .play-steps .line{display:none}
   .play-steps .line.show{display:block;animation:pop .22s ease-out}
   @keyframes pop{
@@ -387,9 +387,9 @@
   var STORE_KEY = "ichijihouteisikisokumon-settings-v1";
   var DEFAULTS = { level:"easy", ekind:"mix", count:10, totSec:4, qSec:2, sound:true };
   // 難しさごとの「1問の時間」の選択肢
-  var TOT = { easy:[2,3,4], normal:[3,4,5], hard:[3,4,5,6,7], mix:[3,4,5,6,7] };
+  var TOT = { easy:[3,4,5], normal:[4,5,6,7], hard:[5,6,7,8,9], mix:[5,6,7,8,9] };
   var ALLOWED = { level:["easy","normal","hard","mix"], ekind:["add","sub","mul","div","mix"], count:[5,10,15,20],
-                  totSec:[2,3,4,5,6,7], qSec:[1,2,3,4,5,6] };
+                  totSec:[3,4,5,6,7,8,9], qSec:[1,2,3,4,5,6,7,8] };
   var STRING_KEYS = { level:true, ekind:true };
 
   function loadSettings(){
@@ -803,20 +803,15 @@
     $("a-steps").querySelectorAll(".line").forEach(function(ln, i){ ln.classList.toggle("show", i < n); });
     fitLines($("a-steps"), $("panel-a"), n);
   }
-  // 1行ずつ出す間隔（残りの時間に合わせる。最後の答えは2行分の時間見える。最長0.8秒）
-  function stepInterval(){
-    var n = st.list[st.idx].stepsHTML.length;
-    var rest = (settings.totSec - settings.qSec) * 1000;
-    return Math.min(800, rest / (n + 1));
-  }
   function goTo(i){
     st.idx = i; st.phase = "q"; st.elapsed = 0;
     render();
   }
   function reveal(){
     st.phase = "a"; st.elapsed = 0;
+    // 途中式は答えまで一気に出す
     $("a-steps").innerHTML = linesHTML(st.list[st.idx]);
-    setShown(1);
+    setShown(st.list[st.idx].stepsHTML.length);
     beep();
   }
   function next(){
@@ -845,12 +840,7 @@
     st.elapsed += Math.min(dt, 500);
     if(st.phase === "q"){
       if(st.elapsed >= settings.qSec*1000) reveal();
-    }else{
-      var n = st.list[st.idx].stepsHTML.length;
-      var want = Math.min(n, Math.floor(st.elapsed / stepInterval()) + 1);
-      if(want !== st.shown) setShown(want);
-      if(st.elapsed >= (settings.totSec - settings.qSec)*1000) next();
-    }
+    }else if(st.elapsed >= (settings.totSec - settings.qSec)*1000) next();
   }, 40);
 
   $("btn-start").addEventListener("click", startGame);
