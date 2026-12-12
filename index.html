@@ -214,6 +214,8 @@
     .setup .opts button{min-width:0;min-height:44px;padding:4px 2px;font-size:15px}
     .setup .opts.kind button{min-width:0;min-height:48px;font-size:17px;white-space:nowrap}
     .setup .opts[data-key="level"]{display:grid;grid-template-columns:repeat(2,1fr)}
+    /* 秒数のボタンが多いときは2段にする（1段に6個まで） */
+    .setup .opts[data-key="stepSec"],.setup .opts[data-key="qSec"]{display:grid;grid-template-columns:repeat(6,1fr)}
     .setup .opts[data-key="ekind"]{display:grid;grid-template-columns:repeat(4,1fr)}
     .setup .opts[data-key="ekind"] button[data-val="mix"]{grid-column:span 4}
     .estimate{font-size:15px}
@@ -261,6 +263,13 @@
           <button type="button" data-val="mul">かける</button>
           <button type="button" data-val="div">わる</button>
           <button type="button" data-val="mix">全部まぜる</button>
+        </div>
+      </div>
+      <div class="row" id="row-steps">
+        <div class="row-label">途中式</div>
+        <div class="opts kind" data-key="steps">
+          <button type="button" data-val="on">あり</button>
+          <button type="button" data-val="off">なし</button>
         </div>
       </div>
       <div class="row">
@@ -390,12 +399,16 @@
   /* ---------- 設定の保存 ---------- */
   var STORE_KEY = "ichijihouteisikisokumon-settings-v1";
   // stepSec＝途中式が出るまで、qSec＝答えが出るまで、totSec＝1問の時間（どれも問題が出てからの秒数）
-  var DEFAULTS = { level:"easy", ekind:"mix", count:10, totSec:4, stepSec:2, qSec:3, sound:true };
+  // steps＝出題中に途中式を出すか（ふつう・むずかしい・全部まぜる）
+  var DEFAULTS = { level:"easy", ekind:"mix", count:10, totSec:4, stepSec:2, qSec:3, steps:"on", sound:true };
   // 難しさごとの「1問の時間」の選択肢
-  var TOT = { easy:[3,4,5], normal:[4,5,6,7], hard:[5,6,7,8,9], mix:[5,6,7,8,9] };
+  var TOT = { easy:[3,4,5], normal:[4,5,6,7], hard:[8,9,10,11,12], mix:[8,9,10,11,12] };
   var ALLOWED = { level:["easy","normal","hard","mix"], ekind:["add","sub","mul","div","mix"], count:[5,10,15,20],
-                  totSec:[3,4,5,6,7,8,9], stepSec:[1,2,3,4,5,6,7], qSec:[1,2,3,4,5,6,7,8] };
-  var STRING_KEYS = { level:true, ekind:true };
+                  totSec:[3,4,5,6,7,8,9,10,11,12], stepSec:[1,2,3,4,5,6,7,8,9,10], qSec:[1,2,3,4,5,6,7,8,9,10,11],
+                  steps:["on","off"] };
+  var STRING_KEYS = { level:true, ekind:true, steps:true };
+  // 出題中に途中式を出すか
+  function useSteps(){ return settings.level !== "easy" && settings.steps === "on"; }
 
   function loadSettings(){
     var s = Object.assign({}, DEFAULTS);
@@ -691,7 +704,7 @@
     }
     var T = settings.totSec;
     settings.qSec = Math.max(1, Math.min(settings.qSec, T - 1));
-    if(settings.level !== "easy"){
+    if(useSteps()){
       settings.stepSec = Math.max(1, Math.min(settings.stepSec, T - 2));
       if(settings.qSec <= settings.stepSec){
         // 途中式の時間を変えたときは答えを後ろへ、それ以外は途中式を前へずらす
@@ -712,12 +725,13 @@
   }
   function refreshOptions(){
     fixSeconds();
-    var easy = settings.level === "easy";
+    var easy = settings.level === "easy", withSteps = useSteps();
     $("opts-tot").innerHTML = secButtons(TOT[settings.level]);
     $("opts-step").innerHTML = secButtons(range(1, settings.totSec - 2));
-    $("opts-q").innerHTML = secButtons(range(easy ? 1 : settings.stepSec + 1, settings.totSec - 1));
+    $("opts-q").innerHTML = secButtons(range(withSteps ? settings.stepSec + 1 : 1, settings.totSec - 1));
     $("row-ekind").classList.toggle("hidden", !easy);
-    $("row-step").classList.toggle("hidden", easy);
+    $("row-steps").classList.toggle("hidden", easy);
+    $("row-step").classList.toggle("hidden", !withSteps);
     document.querySelectorAll(".opts[data-key]").forEach(function(box){
       var key = box.getAttribute("data-key");
       box.querySelectorAll("button").forEach(function(b){
@@ -805,7 +819,7 @@
   function fitAll(){
     if($("scr-play").classList.contains("active")){
       fit($("q-expr"), $("panel-q"));
-      if(st.shown > 0) fitLines($("a-steps"), $("panel-a"), st.list[st.idx].stepsHTML.length);
+      if(st.shown > 0) fitLines($("a-steps"), $("panel-a"), cur().stepsHTML.length);
     }
     if($("scr-zoom").classList.contains("active")){
       fit($("zoom-q"), $("zoom-panel-q"));
@@ -825,6 +839,12 @@
   var st = { list:[], idx:0, phase:"q", elapsed:0, paused:false, running:false, shown:0 };
   var lastTick = 0;
 
+  // 出題中に見せる行（途中式なしのときは答えの行だけ）
+  function cur(){
+    var p = st.list[st.idx], n = p.stepsHTML.length;
+    if(settings.steps === "on") return p;
+    return { stepsHTML:[p.stepsHTML[n-1]], stepsText:[p.stepsText[n-1]] };
+  }
   function renderPause(){
     $("paused-badge").classList.toggle("show", st.paused);
   }
@@ -842,7 +862,7 @@
   // 途中式を n 行目まで見せる（答えの行の場所は先にとっておく）
   function setShown(n){
     var box = $("a-steps");
-    if(!box.firstChild) box.innerHTML = linesHTML(st.list[st.idx]);
+    if(!box.firstChild) box.innerHTML = linesHTML(cur());
     st.shown = n;
     box.querySelectorAll(".line").forEach(function(ln, i){ ln.classList.toggle("show", i < n); });
     fitAll();
@@ -854,13 +874,13 @@
   // 2段目：途中式をすべて出す（答えの行はまだ）
   function showSteps(){
     st.phase = "s";
-    setShown(st.list[st.idx].stepsHTML.length - 1);
+    setShown(cur().stepsHTML.length - 1);
     soundSteps();
   }
   // 3段目：答えを出す
   function showAnswer(){
     st.phase = "a";
-    setShown(st.list[st.idx].stepsHTML.length);
+    setShown(cur().stepsHTML.length);
     soundAnswer();
   }
   function next(){
@@ -889,7 +909,7 @@
     if(!st.running || st.paused) return;
     // 時間は、問題が出たときから数える
     st.elapsed += Math.min(dt, 500);
-    var hasSteps = st.list[st.idx].stepsHTML.length > 1;   // やさしいは途中式なし
+    var hasSteps = cur().stepsHTML.length > 1;   // やさしい・途中式なしのときは答えだけ
     if(st.elapsed >= settings.totSec*1000){ next(); return; }
     if(st.phase !== "a" && st.elapsed >= settings.qSec*1000){ showAnswer(); return; }
     if(st.phase === "q" && hasSteps && st.elapsed >= settings.stepSec*1000) showSteps();
