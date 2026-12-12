@@ -81,8 +81,6 @@
   }
   a.home:active{transform:scale(.97)}
   .btn-start{background:var(--yellow);color:#3a3000;border-color:var(--yellow);font-size:clamp(22px,2.6vw,32px);padding:10px 40px;min-height:64px}
-  .btn-next{border-color:var(--yellow);color:var(--yellow)}
-  .btn-pause.paused{background:var(--pink);border-color:var(--pink);color:#3a0010}
 
   /* はじめの画面 */
   .setup{flex:1;display:flex;flex-direction:column;justify-content:center;gap:18px;max-width:1000px;width:100%;margin:0 auto;padding:16px 0}
@@ -131,9 +129,14 @@
   .steps{display:flex;flex-direction:column;align-items:flex-start;gap:.12em;font-weight:700;line-height:1.15;padding-top:.3em}
   .steps .line{white-space:nowrap}
   .steps .line.last{color:var(--yellow)}
-  /* 出題中：途中式から答えまで一気に出す */
-  .play-steps .line{display:none}
-  .play-steps .line.show{display:block;animation:pop .22s ease-out}
+  /* 出題中：途中式をまとめて出し、そのあと答えを出す（答えの場所はとっておく） */
+  .play-steps .line{visibility:hidden;transform-origin:left center}
+  .play-steps .line.show{visibility:visible;animation:pop .22s ease-out}
+  .play-steps .line.last.show{animation:popBig .45s cubic-bezier(.2,1.6,.4,1)}
+  @keyframes popBig{
+    0%{opacity:0;transform:scale(.4)}
+    100%{opacity:1;transform:none}
+  }
   @keyframes pop{
     0%{opacity:0;transform:translateY(.15em) scale(.92)}
     100%{opacity:1;transform:none}
@@ -273,6 +276,10 @@
         <div class="row-label">1問の時間</div>
         <div class="opts" data-key="totSec" id="opts-tot"></div>
       </div>
+      <div class="row" id="row-step">
+        <div class="row-label">途中式が出るまで</div>
+        <div class="opts" data-key="stepSec" id="opts-step"></div>
+      </div>
       <div class="row">
         <div class="row-label">答えが出るまで</div>
         <div class="opts" data-key="qSec" id="opts-q"></div>
@@ -306,9 +313,6 @@
     </div>
     <div class="controls">
       <div class="ctrl-row">
-        <button class="btn-pause" type="button" id="btn-pause">⏸ 一時停止</button>
-        <button type="button" id="btn-prev">◀ 戻る</button>
-        <button class="btn-next" type="button" id="btn-next">次へ ▶</button>
         <button type="button" id="btn-restart">↺ 最初から</button>
         <button type="button" id="btn-home">はじめの画面へ</button>
       </div>
@@ -385,11 +389,12 @@
 
   /* ---------- 設定の保存 ---------- */
   var STORE_KEY = "ichijihouteisikisokumon-settings-v1";
-  var DEFAULTS = { level:"easy", ekind:"mix", count:10, totSec:4, qSec:2, sound:true };
+  // stepSec＝途中式が出るまで、qSec＝答えが出るまで、totSec＝1問の時間（どれも問題が出てからの秒数）
+  var DEFAULTS = { level:"easy", ekind:"mix", count:10, totSec:4, stepSec:2, qSec:3, sound:true };
   // 難しさごとの「1問の時間」の選択肢
   var TOT = { easy:[3,4,5], normal:[4,5,6,7], hard:[5,6,7,8,9], mix:[5,6,7,8,9] };
   var ALLOWED = { level:["easy","normal","hard","mix"], ekind:["add","sub","mul","div","mix"], count:[5,10,15,20],
-                  totSec:[3,4,5,6,7,8,9], qSec:[1,2,3,4,5,6,7,8] };
+                  totSec:[3,4,5,6,7,8,9], stepSec:[1,2,3,4,5,6,7], qSec:[1,2,3,4,5,6,7,8] };
   var STRING_KEYS = { level:true, ekind:true };
 
   function loadSettings(){
@@ -626,19 +631,46 @@
   }
   document.addEventListener("pointerdown", unlockAudio, { once:false, passive:true });
   document.addEventListener("keydown", unlockAudio);
-  function beep(){
+  // 1つの音：at＝何秒後、f1→f2 へ音の高さを動かす
+  function tone(at, dur, f1, f2, type, vol){
+    var t = audioCtx.currentTime + at;
+    var o = audioCtx.createOscillator(), g = audioCtx.createGain();
+    o.type = type;
+    o.frequency.setValueAtTime(f1, t);
+    if(f2 !== f1) o.frequency.exponentialRampToValueAtTime(f2, t + dur*0.6);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol, t + 0.008);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g); g.connect(audioCtx.destination);
+    o.start(t); o.stop(t + dur + 0.02);
+  }
+  function play(fn){
     if(!settings.sound || !audioCtx) return;
     try{
       if(audioCtx.state === "suspended") audioCtx.resume();
-      var t = audioCtx.currentTime;
-      var o = audioCtx.createOscillator(), g = audioCtx.createGain();
-      o.type = "sine"; o.frequency.value = 880;
-      g.gain.setValueAtTime(0.0001, t);
-      g.gain.exponentialRampToValueAtTime(0.25, t+0.01);
-      g.gain.exponentialRampToValueAtTime(0.0001, t+0.18);
-      o.connect(g); g.connect(audioCtx.destination);
-      o.start(t); o.stop(t+0.2);
+      fn();
     }catch(e){}
+  }
+  // 途中式が出るとき：「ポポンッ」と弾む音
+  function soundSteps(){
+    play(function(){
+      tone(0,    0.10, 500, 1000, "triangle", 0.35);
+      tone(0.09, 0.14, 750, 1500, "triangle", 0.35);
+    });
+  }
+  // 答えが出るとき：「ピロリロリーン♪」と上がっていくファンファーレ
+  function soundAnswer(){
+    play(function(){
+      var notes = [523, 659, 784, 1047];             // ド・ミ・ソ・ド
+      notes.forEach(function(f, i){
+        var last = i === notes.length - 1;
+        tone(i*0.07, last ? 0.5 : 0.12, f, f, "square",   0.07);
+        tone(i*0.07, last ? 0.5 : 0.12, f*2, f*2, "triangle", 0.16);
+      });
+      // 最後にキラッと光る音
+      tone(0.32, 0.25, 2093, 2093, "sine", 0.10);
+      tone(0.40, 0.30, 2637, 2637, "sine", 0.08);
+    });
   }
 
   /* ---------- 画面 ---------- */
@@ -648,17 +680,28 @@
     if(id === "scr-play" || id === "scr-zoom") fitAll();
   }
 
-  // 1問の時間は難しさに合わせる。答えが出るまで は 1問の時間 より短くする
-  function fixSeconds(){
+  // 1問の時間は難しさに合わせる。
+  // 途中式が出るまで ＜ 答えが出るまで ＜ 1問の時間 になるようにする（やさしいは途中式なし）
+  function fixSeconds(changed){
     var list = TOT[settings.level];
     if(list.indexOf(settings.totSec) < 0){
       var best = list[0];
       list.forEach(function(v){ if(Math.abs(v - settings.totSec) < Math.abs(best - settings.totSec)) best = v; });
       settings.totSec = best;
     }
-    if(settings.qSec >= settings.totSec) settings.qSec = settings.totSec - 1;
-    if(settings.qSec < 1) settings.qSec = 1;
+    var T = settings.totSec;
+    settings.qSec = Math.max(1, Math.min(settings.qSec, T - 1));
+    if(settings.level !== "easy"){
+      settings.stepSec = Math.max(1, Math.min(settings.stepSec, T - 2));
+      if(settings.qSec <= settings.stepSec){
+        // 途中式の時間を変えたときは答えを後ろへ、それ以外は途中式を前へずらす
+        if(changed === "stepSec") settings.qSec = settings.stepSec + 1;
+        else settings.stepSec = Math.max(1, settings.qSec - 1);
+        if(settings.qSec <= settings.stepSec) settings.qSec = settings.stepSec + 1;
+      }
+    }
   }
+  function range(a, b){ var r = []; for(var v=a; v<=b; v++) r.push(v); return r; }
   function estimateText(){
     var s = settings.count * settings.totSec;
     var t = s < 60 ? s + "秒" : Math.floor(s/60) + "分" + (s % 60 ? (s % 60) + "秒" : "");
@@ -669,11 +712,12 @@
   }
   function refreshOptions(){
     fixSeconds();
+    var easy = settings.level === "easy";
     $("opts-tot").innerHTML = secButtons(TOT[settings.level]);
-    var qs = [];
-    for(var v=1; v<settings.totSec; v++) qs.push(v);
-    $("opts-q").innerHTML = secButtons(qs);
-    $("row-ekind").classList.toggle("hidden", settings.level !== "easy");
+    $("opts-step").innerHTML = secButtons(range(1, settings.totSec - 2));
+    $("opts-q").innerHTML = secButtons(range(easy ? 1 : settings.stepSec + 1, settings.totSec - 1));
+    $("row-ekind").classList.toggle("hidden", !easy);
+    $("row-step").classList.toggle("hidden", easy);
     document.querySelectorAll(".opts[data-key]").forEach(function(box){
       var key = box.getAttribute("data-key");
       box.querySelectorAll("button").forEach(function(b){
@@ -695,7 +739,7 @@
       var b = e.target.closest("button"); if(!b || b.disabled) return;
       var v = b.getAttribute("data-val");
       settings[key] = STRING_KEYS[key] ? v : Number(v);
-      fixSeconds();
+      fixSeconds(key);
       saveSettings(); refreshOptions();
     });
   });
@@ -703,7 +747,7 @@
     b.addEventListener("click", function(){
       settings.sound = !settings.sound;
       saveSettings(); refreshOptions();
-      if(settings.sound){ unlockAudio(); beep(); }
+      if(settings.sound){ unlockAudio(); soundAnswer(); }
     });
   });
 
@@ -761,7 +805,7 @@
   function fitAll(){
     if($("scr-play").classList.contains("active")){
       fit($("q-expr"), $("panel-q"));
-      if(st.shown > 0) fitLines($("a-steps"), $("panel-a"), st.shown);
+      if(st.shown > 0) fitLines($("a-steps"), $("panel-a"), st.list[st.idx].stepsHTML.length);
     }
     if($("scr-zoom").classList.contains("active")){
       fit($("zoom-q"), $("zoom-panel-q"));
@@ -782,8 +826,6 @@
   var lastTick = 0;
 
   function renderPause(){
-    $("btn-pause").textContent = st.paused ? "▶ 再開" : "⏸ 一時停止";
-    $("btn-pause").classList.toggle("paused", st.paused);
     $("paused-badge").classList.toggle("show", st.paused);
   }
   function render(){
@@ -797,28 +839,36 @@
     renderPause();
     fitAll();
   }
-  // 途中式を n 行目まで見せる
+  // 途中式を n 行目まで見せる（答えの行の場所は先にとっておく）
   function setShown(n){
+    var box = $("a-steps");
+    if(!box.firstChild) box.innerHTML = linesHTML(st.list[st.idx]);
     st.shown = n;
-    $("a-steps").querySelectorAll(".line").forEach(function(ln, i){ ln.classList.toggle("show", i < n); });
-    fitLines($("a-steps"), $("panel-a"), n);
+    box.querySelectorAll(".line").forEach(function(ln, i){ ln.classList.toggle("show", i < n); });
+    fitAll();
   }
   function goTo(i){
     st.idx = i; st.phase = "q"; st.elapsed = 0;
     render();
   }
-  function reveal(){
-    st.phase = "a"; st.elapsed = 0;
-    // 途中式は答えまで一気に出す
-    $("a-steps").innerHTML = linesHTML(st.list[st.idx]);
+  // 2段目：途中式をすべて出す（答えの行はまだ）
+  function showSteps(){
+    st.phase = "s";
+    setShown(st.list[st.idx].stepsHTML.length - 1);
+    soundSteps();
+  }
+  // 3段目：答えを出す
+  function showAnswer(){
+    st.phase = "a";
     setShown(st.list[st.idx].stepsHTML.length);
-    beep();
+    soundAnswer();
   }
   function next(){
     if(st.idx < st.list.length-1) goTo(st.idx+1);
     else finish();
   }
   function prev(){ goTo(Math.max(0, st.idx-1)); }
+  // キーボード（スペース）だけで使える一時停止
   function togglePause(){ st.paused = !st.paused; renderPause(); }
   function finish(){
     st.running = false;
@@ -837,17 +887,16 @@
     var now = performance.now(), dt = now - lastTick;
     lastTick = now;
     if(!st.running || st.paused) return;
+    // 時間は、問題が出たときから数える
     st.elapsed += Math.min(dt, 500);
-    if(st.phase === "q"){
-      if(st.elapsed >= settings.qSec*1000) reveal();
-    }else if(st.elapsed >= (settings.totSec - settings.qSec)*1000) next();
+    var hasSteps = st.list[st.idx].stepsHTML.length > 1;   // やさしいは途中式なし
+    if(st.elapsed >= settings.totSec*1000){ next(); return; }
+    if(st.phase !== "a" && st.elapsed >= settings.qSec*1000){ showAnswer(); return; }
+    if(st.phase === "q" && hasSteps && st.elapsed >= settings.stepSec*1000) showSteps();
   }, 40);
 
   $("btn-start").addEventListener("click", startGame);
   $("btn-again").addEventListener("click", startGame);
-  $("btn-pause").addEventListener("click", togglePause);
-  $("btn-prev").addEventListener("click", prev);
-  $("btn-next").addEventListener("click", next);
   $("btn-restart").addEventListener("click", function(){ st.paused = false; st.running = true; goTo(0); });
   function home(){ st.running = false; show("scr-setup"); }
   $("btn-home").addEventListener("click", home);
