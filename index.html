@@ -402,7 +402,12 @@
   // steps＝出題中に途中式を出すか（ふつう・むずかしい・全部まぜる）
   var DEFAULTS = { level:"easy", ekind:"mix", count:10, totSec:4, stepSec:2, qSec:3, steps:"on", sound:true };
   // 難しさごとの「1問の時間」の選択肢
-  var TOT = { easy:[3,4,5], normal:[4,5,6,7], hard:[8,9,10,11,12], mix:[8,9,10,11,12] };
+  var TOT = { easy:[3,4,5], normal:[6,7,8,9], hard:[8,9,10,11,12], mix:[8,9,10,11,12] };
+  // 「途中式が出るまで」「答えが出るまで」の、いちばん早い・遅い秒数（どれも1問の時間より短くする）
+  var STEP_MIN = { normal:4, hard:5, mix:5 };
+  var STEP_MAX = { normal:99, hard:7, mix:7 };
+  var Q_MIN = { easy:1, normal:4, hard:7, mix:7 };
+  var Q_MAX = { easy:99, normal:99, hard:11, mix:11 };
   var ALLOWED = { level:["easy","normal","hard","mix"], ekind:["add","sub","mul","div","mix"], count:[5,10,15,20],
                   totSec:[3,4,5,6,7,8,9,10,11,12], stepSec:[1,2,3,4,5,6,7,8,9,10], qSec:[1,2,3,4,5,6,7,8,9,10,11],
                   steps:["on","off"] };
@@ -702,17 +707,23 @@
       list.forEach(function(v){ if(Math.abs(v - settings.totSec) < Math.abs(best - settings.totSec)) best = v; });
       settings.totSec = best;
     }
-    var T = settings.totSec;
-    settings.qSec = Math.max(1, Math.min(settings.qSec, T - 1));
     if(useSteps()){
-      settings.stepSec = Math.max(1, Math.min(settings.stepSec, T - 2));
-      if(settings.qSec <= settings.stepSec){
-        // 途中式の時間を変えたときは答えを後ろへ、それ以外は途中式を前へずらす
-        if(changed === "stepSec") settings.qSec = settings.stepSec + 1;
-        else settings.stepSec = Math.max(1, settings.qSec - 1);
-        if(settings.qSec <= settings.stepSec) settings.qSec = settings.stepSec + 1;
-      }
+      var sr = stepRange();
+      settings.stepSec = Math.max(sr[0], Math.min(settings.stepSec, sr[1]));
     }
+    var qr = qRange();
+    settings.qSec = Math.max(qr[0], Math.min(settings.qSec, qr[1]));
+  }
+  // 選べる秒数の範囲 [最小, 最大]
+  function stepRange(){
+    var lv = settings.level;
+    return [STEP_MIN[lv], Math.min(STEP_MAX[lv], settings.totSec - 2)];
+  }
+  function qRange(){
+    var lv = settings.level;
+    var lo = Q_MIN[lv];
+    if(useSteps()) lo = Math.max(lo, settings.stepSec + 1);   // 答えは途中式のあと
+    return [lo, Math.min(Q_MAX[lv], settings.totSec - 1)];
   }
   function range(a, b){ var r = []; for(var v=a; v<=b; v++) r.push(v); return r; }
   function estimateText(){
@@ -727,8 +738,8 @@
     fixSeconds();
     var easy = settings.level === "easy", withSteps = useSteps();
     $("opts-tot").innerHTML = secButtons(TOT[settings.level]);
-    $("opts-step").innerHTML = secButtons(range(1, settings.totSec - 2));
-    $("opts-q").innerHTML = secButtons(range(withSteps ? settings.stepSec + 1 : 1, settings.totSec - 1));
+    $("opts-step").innerHTML = withSteps ? secButtons(range.apply(null, stepRange())) : "";
+    $("opts-q").innerHTML = secButtons(range.apply(null, qRange()));
     $("row-ekind").classList.toggle("hidden", !easy);
     $("row-steps").classList.toggle("hidden", easy);
     $("row-step").classList.toggle("hidden", !withSteps);
