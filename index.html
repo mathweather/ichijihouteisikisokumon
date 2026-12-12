@@ -274,12 +274,7 @@
       </div>
       <div class="row">
         <div class="row-label">問題数</div>
-        <div class="opts" data-key="count">
-          <button type="button" data-val="5">5問</button>
-          <button type="button" data-val="10">10問</button>
-          <button type="button" data-val="15">15問</button>
-          <button type="button" data-val="20">20問</button>
-        </div>
+        <div class="opts" data-key="count" id="opts-count"></div>
       </div>
       <div class="row">
         <div class="row-label">1問の時間</div>
@@ -403,6 +398,8 @@
   var DEFAULTS = { level:"easy", ekind:"mix", count:10, totSec:4, stepSec:2, qSec:3, steps:"on", sound:true };
   // 難しさごとの「1問の時間」の選択肢
   var TOT = { easy:[3,4,5], normal:[6,7,8,9], hard:[8,9,10,11,12], mix:[8,9,10,11,12] };
+  // 難しさごとの「問題数」の選択肢
+  var COUNTS = { easy:[5,10,15,20], normal:[5,10,15], hard:[5,10], mix:[5,10] };
   // 「途中式が出るまで」「答えが出るまで」の、いちばん早い・遅い秒数（どれも1問の時間より短くする）
   var STEP_MIN = { normal:4, hard:5, mix:5 };
   var STEP_MAX = { normal:99, hard:7, mix:7 };
@@ -701,6 +698,9 @@
   // 1問の時間は難しさに合わせる。
   // 途中式が出るまで ＜ 答えが出るまで ＜ 1問の時間 になるようにする（やさしいは途中式なし）
   function fixSeconds(changed){
+    // 問題数：選べない数になっていたら、選べるいちばん多い数にする
+    var cs = COUNTS[settings.level];
+    if(cs.indexOf(settings.count) < 0) settings.count = cs[cs.length-1];
     var list = TOT[settings.level];
     if(list.indexOf(settings.totSec) < 0){
       var best = list[0];
@@ -738,6 +738,9 @@
     fixSeconds();
     var easy = settings.level === "easy", withSteps = useSteps();
     $("opts-tot").innerHTML = secButtons(TOT[settings.level]);
+    $("opts-count").innerHTML = COUNTS[settings.level].map(function(v){
+      return '<button type="button" data-val="' + v + '">' + v + '問</button>';
+    }).join("");
     $("opts-step").innerHTML = withSteps ? secButtons(range.apply(null, stepRange())) : "";
     $("opts-q").innerHTML = secButtons(range.apply(null, qRange()));
     $("row-ekind").classList.toggle("hidden", !easy);
